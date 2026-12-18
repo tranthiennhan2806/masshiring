@@ -2,19 +2,27 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import ApplicantStats from "@/components/admin/ApplicantStats";
 
 export default function AdminDashboard() {
   const [jobCount, setJobCount] = useState<number | null>(null);
   const [user, setUser] = useState<any>(null);
+  const [applicants, setApplicants] = useState<
+    { rowNumber: number; data: Record<string, string> }[] | null
+  >(null);
 
   useEffect(() => {
     try {
       setUser(JSON.parse(sessionStorage.getItem("admin_user") || "null"));
-    } catch {}
+    } catch { }
     fetch("/api/jobs?all=1")
       .then((r) => r.json())
       .then((d) => setJobCount(d.jobs?.length ?? 0))
       .catch(() => setJobCount(0));
+    fetch("/api/admin/leads?type=ung-vien", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setApplicants(d.rows ?? []))
+      .catch(() => setApplicants([]));
   }, []);
 
   return (
@@ -68,6 +76,22 @@ export default function AdminDashboard() {
           </Link>
         </div>
       </div>
+
+      {/* Thống kê ứng viên */}
+      {applicants === null ? (
+        <div className="mt-8 rounded-2xl bg-white p-6 text-sm text-gray-500 ring-1 ring-gray-200">
+          Đang tải thống kê ứng viên...
+        </div>
+      ) : (
+        <>
+          <ApplicantStats rows={applicants} />
+          <div className="mt-2 text-right">
+            <Link href="/admin/leads" className="text-sm text-brand hover:underline">
+              Cập nhật trạng thái ứng viên →
+            </Link>
+          </div>
+        </>
+      )}
 
       <div className="mt-10 grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl bg-white p-6 ring-1 ring-gray-200">

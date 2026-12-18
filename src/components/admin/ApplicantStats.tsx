@@ -6,12 +6,12 @@ type Row = { rowNumber: number; data: Record<string, string> };
 
 export default function ApplicantStats({
     rows,
-    activeStatus,
+    activeStatus = "",
     onSelect,
 }: {
     rows: Row[];
-    activeStatus: string;
-    onSelect: (status: string) => void;
+    activeStatus?: string;
+    onSelect?: (status: string) => void; // bỏ trống = chỉ xem, không bấm lọc
 }) {
     const total = rows.length;
     const items = [...APPLICANT_STATUSES, UNSET_STATUS].map((s) => {
@@ -40,7 +40,7 @@ export default function ApplicantStats({
         <div className="mt-6 rounded-2xl bg-white p-5 ring-1 ring-gray-200">
             <div className="flex items-baseline justify-between">
                 <h2 className="text-base font-semibold text-gray-900">Thống kê ứng viên</h2>
-                <span className="text-xs text-gray-500">Tổng: {total} bạn · bấm vào thẻ để lọc</span>
+                <span className="text-xs text-gray-500">Tổng: {total} bạn{onSelect ? " · bấm vào thẻ để lọc" : ""}</span>
             </div>
 
             {/* 4 thẻ số liệu */}
@@ -51,9 +51,10 @@ export default function ApplicantStats({
                         <button
                             key={s.value}
                             type="button"
-                            onClick={() => onSelect(active ? "" : s.value)}
-                            className={`rounded-xl p-4 text-left ring-1 transition hover:shadow-sm ${active ? "ring-2" : "ring-gray-200"
-                                }`}
+                            disabled={!onSelect}
+                            onClick={() => onSelect?.(active ? "" : s.value)}
+                            className={`rounded-xl p-4 text-left ring-1 transition ${onSelect ? "hover:shadow-sm" : "cursor-default"
+                                } ${active ? "ring-2" : "ring-gray-200"}`}
                             style={active ? { borderColor: s.color, boxShadow: `0 0 0 2px ${s.color}` } : undefined}
                         >
                             <div className="flex items-center gap-2 text-xs font-medium text-gray-600">
