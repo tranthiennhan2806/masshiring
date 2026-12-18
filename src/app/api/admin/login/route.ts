@@ -1,7 +1,20 @@
+// src/app/api/admin/login/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { findAdminByUsername, verifyPassword } from "@/lib/admins";
-import { createOtp } from "@/lib/otp-store";
-import { sendOtpToDiscord } from "@/lib/discord";
+import { createSession, COOKIE_NAME } from "@/lib/auth";
+import type { AdminRole } from "@/lib/auth";
+
+function sessionResponse(token: string, user: { username: string; name: string; role: AdminRole }) {
+  const res = NextResponse.json({ ok: true, user });
+  res.cookies.set(COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 2,
+  });
+  return res;
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,20 +27,16 @@ export async function POST(req: NextRequest) {
     const superUser = process.env.SUPER_ADMIN_USERNAME;
     const superPass = process.env.SUPER_ADMIN_PASSWORD;
     if (superUser && superPass && username === superUser && password === superPass) {
-      const { challengeId, code } = createOtp(superUser, "Super Admin", "super_admin");
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
-      await sendOtpToDiscord(superUser, code, ip);
-      return NextResponse.json({ ok: true, challengeId });
+      const token = await createSession(superUser, "Super Admin", "super_admin");
+      return sessionResponse(token, { username: superUser, name: "Super Admin", role: "super_admin" });
     }
 
     // 2. Admin thường từ env (fallback)
     const envUser = process.env.ADMIN_USERNAME || "admin";
     const envPass = process.env.ADMIN_PASSWORD || "masshiring2026";
     if (username === envUser && password === envPass) {
-      const { challengeId, code } = createOtp(envUser, "Admin", "admin");
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
-      await sendOtpToDiscord(envUser, code, ip);
-      return NextResponse.json({ ok: true, challengeId });
+      const token = await createSession(envUser, "Admin", "admin");
+      return sessionResponse(token, { username: envUser, name: "Admin", role: "admin" });
     }
 
     // 3. User từ Google Sheet
@@ -40,11 +49,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sai tài khoản hoặc mật khẩu" }, { status: 401 });
     }
 
-    const { challengeId, code } = createOtp(user.username, user.name, user.role);
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
-    await sendOtpToDiscord(user.username, code, ip);
-
-    return NextResponse.json({ ok: true, challengeId });
+    const token = await createSession(user.username, user.name, user.role);
+    return sessionResponse(token, { username: user.username, name: user.name, role: user.role });
   } catch (err: any) {
     console.error("login error:", err);
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
