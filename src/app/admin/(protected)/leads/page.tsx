@@ -14,6 +14,16 @@ const TYPES = [
 
 type LeadRow = { rowNumber: number; data: Record<string, string> };
 
+// ID của lead: ưu tiên các cột ID nếu có, nếu không fallback về rowNumber
+function getLeadId(row: LeadRow): string {
+  const idKeys = ["ID", "Id", "id", "Mã lead", "Mã Lead", "Lead ID"];
+  for (const k of idKeys) {
+    const v = (row.data[k] || "").trim();
+    if (v) return v;
+  }
+  return String(row.rowNumber);
+}
+
 export default function AdminLeadsPage() {
   const [type, setType] = useState<string>("doanh-nghiep");
   const [headers, setHeaders] = useState<string[]>([]);
@@ -33,6 +43,17 @@ export default function AdminLeadsPage() {
     setError("");
     try {
       const res = await fetch(`/api/admin/leads?type=${type}`, { cache: "no-store" });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        const text = await res.text();
+        console.error("[load] API trả về không phải JSON:", {
+          status: res.status,
+          url: res.url,
+          contentType,
+          body: text.slice(0, 200),
+        });
+        throw new Error(`API lỗi ${res.status}: ${text.slice(0, 100)}`);
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Tải thất bại");
       setHeaders(data.headers || []);
@@ -101,12 +122,26 @@ export default function AdminLeadsPage() {
       )
     );
     try {
-      const res = await fetch(`/api/admin/leads/${type}/${row.rowNumber}`, {
+      const id = getLeadId(row);
+      const res = await fetch(`/api/admin/leads/${type}/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [STATUS_HEADER]: value }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Lưu thất bại");
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        const text = await res.text();
+        console.error("[changeStatus] API trả về không phải JSON:", {
+          status: res.status,
+          url: res.url,
+          id,
+          contentType,
+          body: text.slice(0, 200),
+        });
+        throw new Error(`API lỗi ${res.status}: ${text.slice(0, 100)}`);
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Lưu thất bại");
     } catch (err: any) {
       setRows((rs) =>
         rs.map((r) =>
@@ -145,10 +180,24 @@ export default function AdminLeadsPage() {
   async function handleDelete(row: LeadRow) {
     if (!confirm(`Xóa dòng ${row.rowNumber}? Không thể hoàn tác.`)) return;
     try {
-      const res = await fetch(`/api/admin/leads/${type}/${row.rowNumber}`, {
+      const id = getLeadId(row);
+      const res = await fetch(`/api/admin/leads/${type}/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Xóa thất bại");
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        const text = await res.text();
+        console.error("[handleDelete] API trả về không phải JSON:", {
+          status: res.status,
+          url: res.url,
+          id,
+          contentType,
+          body: text.slice(0, 200),
+        });
+        throw new Error(`API lỗi ${res.status}: ${text.slice(0, 100)}`);
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Xóa thất bại");
       await load();
     } catch (err: any) {
       alert("Lỗi: " + err.message);
@@ -166,12 +215,26 @@ export default function AdminLeadsPage() {
       if (v !== null) patch[h] = String(v);
     });
     try {
-      const res = await fetch(`/api/admin/leads/${type}/${editing.rowNumber}`, {
+      const id = getLeadId(editing);
+      const res = await fetch(`/api/admin/leads/${type}/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Lưu thất bại");
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        const text = await res.text();
+        console.error("[handleSave] API trả về không phải JSON:", {
+          status: res.status,
+          url: res.url,
+          id,
+          contentType,
+          body: text.slice(0, 200),
+        });
+        throw new Error(`API lỗi ${res.status}: ${text.slice(0, 100)}`);
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Lưu thất bại");
       setEditing(null);
       await load();
     } catch (err: any) {
