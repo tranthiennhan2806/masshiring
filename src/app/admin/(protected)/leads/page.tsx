@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import ApplicantStats from "@/components/admin/ApplicantStats";
+import { APPLICANT_STATUSES, STATUS_HEADER } from "@/lib/applicant-status";
 
 const TYPES = [
   { key: "doanh-nghiep", label: "Doanh nghiệp" },
@@ -78,6 +80,61 @@ export default function AdminLeadsPage() {
     });
   }, [rows, search, fieldFilters]);
 
+  // Số liệu thống kê: áp dụng tìm kiếm + bộ lọc khác, trừ bộ lọc Trạng thái
+  const statsRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (q && !Object.values(r.data).some((v) => (v || "").toLowerCase().includes(q))) return false;
+      for (const [h, val] of Object.entries(fieldFilters)) {
+        if (h === STATUS_HEADER) continue;
+        if (val && r.data[h] !== val) return false;
+      }
+      return true;
+    });
+  }, [rows, search, fieldFilters]);
+
+  async function changeStatus(row: LeadRow, value: string) {
+    const prev = row.data[STATUS_HEADER] || "";
+    setRows((rs) =>
+      rs.map((r) =>
+        r.rowNumber === row.rowNumber ? { ...r, data: { ...r.data, [STATUS_HEADER]: value } } : r
+      )
+    );
+    try {
+      const res = await fetch(`/api/admin/leads/${type}/${row.rowNumber}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [STATUS_HEADER]: value }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || "Lưu thất bại");
+    } catch (err: any) {
+      setRows((rs) =>
+        rs.map((r) =>
+          r.rowNumber === row.rowNumber ? { ...r, data: { ...r.data, [STATUS_HEADER]: prev } } : r
+        )
+      );
+      alert("Lỗi: " + err.message);
+    }
+  }
+
+  function StatusSelect({ row }: { row: LeadRow }) {
+    const v = row.data[STATUS_HEADER] || "";
+    const color = APPLICANT_STATUSES.find((s) => s.value === v)?.color || "#9ca3af";
+    return (
+      <select
+        value={v}
+        onChange={(e) => changeStatus(row, e.target.value)}
+        className="rounded-lg border bg-white px-2 py-1 text-xs font-medium"
+        style={{ borderColor: color, color }}
+      >
+        <option value="">Chưa cập nhật</option>
+        {APPLICANT_STATUSES.map((s) => (
+          <option key={s.value} value={s.value}>{s.label}</option>
+        ))}
+      </select>
+    );
+  }
+
   const activeFilterCount = Object.values(fieldFilters).filter(Boolean).length;
 
   function resetFilters() {
@@ -140,14 +197,23 @@ export default function AdminLeadsPage() {
             key={t.key}
             onClick={() => setType(t.key)}
             className={`rounded-full px-4 py-2 text-sm font-medium transition ${type === t.key
-                ? "bg-brand text-white"
-                : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50"
+              ? "bg-brand text-white"
+              : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50"
               }`}
           >
             {t.label}
           </button>
         ))}
       </div>
+
+      {/* Thống kê ứng viên */}
+      {type === "ung-vien" && !loading && !error && headers.includes(STATUS_HEADER) && (
+        <ApplicantStats
+          rows={statsRows}
+          activeStatus={fieldFilters[STATUS_HEADER] || ""}
+          onSelect={(v) => setFieldFilters((prev) => ({ ...prev, [STATUS_HEADER]: v }))}
+        />
+      )}
 
       {/* Search + filters */}
       {!loading && !error && headers.length > 0 && (
@@ -268,7 +334,7 @@ export default function AdminLeadsPage() {
                     <td className="px-3 py-3 text-xs text-gray-500">{r.rowNumber}</td>
                     {headers.map((h) => (
                       <td key={h} className="max-w-xs truncate px-3 py-3 text-gray-700">
-                        {r.data[h] || "—"}
+                        {h === STATUS_HEADER ? <StatusSelect row={r} /> : r.data[h] || "—"}
                       </td>
                     ))}
                     <td className="whitespace-nowrap px-3 py-3 text-right">
@@ -300,7 +366,9 @@ export default function AdminLeadsPage() {
                   {headers.map((h) => (
                     <div key={h} className="flex gap-2">
                       <dt className="w-28 shrink-0 text-xs text-gray-400">{h}</dt>
-                      <dd className="min-w-0 break-words text-gray-700">{r.data[h] || "—"}</dd>
+                      <dd className="min-w-0 break-words text-gray-700">
+                        {h === STATUS_HEADER ? <StatusSelect row={r} /> : r.data[h] || "—"}
+                      </dd>
                     </div>
                   ))}
                 </dl>
@@ -322,12 +390,25 @@ export default function AdminLeadsPage() {
               {headers.map((h) => (
                 <div key={h}>
                   <label className="block text-sm font-medium text-gray-700">{h}</label>
-                  <textarea
-                    name={h}
-                    defaultValue={editing.data[h] || ""}
-                    rows={String(editing.data[h] || "").length > 60 ? 3 : 1}
-                    className="mt-1 w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-                  />
+                  {h === STATUS_HEADER ? (
+                    <select
+                      name={h}
+                      defaultValue={editing.data[h] || ""}
+                      className="mt-1 w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm"
+                    >
+                      <option value="">Chưa cập nhật</option>
+                      {APPLICANT_STATUSES.map((s) => (
+                        <option key={s.value} value={s.value}>{s.label}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <textarea
+                      name={h}
+                      defaultValue={editing.data[h] || ""}
+                      rows={String(editing.data[h] || "").length > 60 ? 3 : 1}
+                      className="mt-1 w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    />
+                  )}
                 </div>
               ))}
               <div className="flex justify-end gap-3 pt-2">

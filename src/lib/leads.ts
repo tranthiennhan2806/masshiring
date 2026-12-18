@@ -1,6 +1,8 @@
 // src/lib/leads.ts
 import { google } from "googleapis";
 import { getAuth, getSheetData } from "./google-sheets";
+import { STATUS_HEADER } from "./applicant-status";
+
 
 const SHEETS: Record<string, string> = {
     "doanh-nghiep": "Leads_DN",
@@ -34,6 +36,23 @@ export async function getAllLeads(type: LeadTypeKey): Promise<{
     if (!rows || rows.length === 0) return { headers: [], rows: [] };
 
     const headers = (rows[0] as string[]).map((h) => String(h));
+
+    // Ứng viên: tự thêm cột "Trạng thái" vào cuối sheet nếu chưa có
+    if (type === "ung-vien" && !headers.includes(STATUS_HEADER)) {
+        headers.push(STATUS_HEADER);
+        try {
+            const { sheets, spreadsheetId } = await getSheetsClient();
+            await sheets.spreadsheets.values.update({
+                spreadsheetId,
+                range: `${sheetName}!${columnLetter(headers.length)}1`,
+                valueInputOption: "USER_ENTERED",
+                requestBody: { values: [[STATUS_HEADER]] },
+            });
+        } catch (err) {
+            console.warn("Không thêm được cột Trạng thái:", err);
+        }
+    }
+
     const data: LeadRow[] = [];
     for (let i = 1; i < rows.length; i++) {
         const arr = rows[i] as any[];
@@ -125,4 +144,4 @@ function columnLetter(n: number): string {
         n = Math.floor((n - 1) / 26);
     }
     return s || "A";
-} 
+}
