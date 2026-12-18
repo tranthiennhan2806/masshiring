@@ -1,8 +1,32 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { APPLICANT_STATUSES, STATUS_HEADER, UNSET_STATUS } from "@/lib/applicant-status";
 
 type Row = { rowNumber: number; data: Record<string, string> };
+
+const ALL = "all";
+const ALL_STATUSES = [...APPLICANT_STATUSES, UNSET_STATUS];
+
+// Timestamp dạng "22:26:04 10/11/2026" (giờ dd/MM/yyyy) -> "2026-11"
+function monthKey(ts: string): string | null {
+    const m = (ts || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (!m) return null;
+    return `${m[3]}-${m[2].padStart(2, "0")}`;
+}
+
+function monthLabel(key: string) {
+    const [y, m] = key.split("-");
+    return `${m}/${y}`;
+}
+
+function countByStatus(rows: Row[]) {
+    const total = rows.length;
+    return ALL_STATUSES.map((s) => {
+        const count = rows.filter((r) => (r.data[STATUS_HEADER] || "").trim() === s.value).length;
+        return { ...s, count, pct: total ? (count / total) * 100 : 0 };
+    });
+}
 
 export default function ApplicantStats({
     rows,
@@ -13,12 +37,42 @@ export default function ApplicantStats({
     activeStatus?: string;
     onSelect?: (status: string) => void; // bỏ trống = chỉ xem, không bấm lọc
 }) {
-    const total = rows.length;
-    const items = [...APPLICANT_STATUSES, UNSET_STATUS].map((s) => {
-        const count = rows.filter((r) => (r.data[STATUS_HEADER] || "").trim() === s.value).length;
-        const pct = total ? (count / total) * 100 : 0;
-        return { ...s, count, pct };
-    });
+    const [month, setMonth] = useState<string>(ALL);
+
+    // Danh sách tháng có dữ liệu (mới -> cũ)
+    const months = useMemo(() => {
+        const set = new Set<string>();
+        rows.forEach((r) => {
+            const k = monthKey(r.data["Timestamp"]);
+            if (k) set.add(k);
+        });
+        return Array.from(set).sort().reverse();
+    }, [rows]);
+
+    // Nếu tháng đang chọn không còn trong dữ liệu thì quay về "Tất cả"
+    const current = month !== ALL && !months.includes(month) ? ALL : month;
+
+    const scoped = useMemo(
+        () => (current === ALL ? rows : rows.filter((r) => monthKey(r.data["Timestamp"]) === current)),
+        [rows, current]
+    );
+
+    const total = scoped.length;
+    const items = countByStatus(scoped);
+    const main = items.slice(0, 4);
+    const maxCount = Math.max(1, ...items.map((i) => i.count));
+
+    // Biểu đồ theo tháng (tối đa 12 tháng gần nhất, cũ -> mới)
+    const monthly = useMemo(() => {
+        return months
+            .slice(0, 12)
+            .reverse()
+            .map((k) => {
+                const rs = rows.filter((r) => monthKey(r.data["Timestamp"]) === k);
+                return { key: k, total: rs.length, items: countByStatus(rs) };
+            });
+    }, [months, rows]);
+    const maxMonthly = Math.max(1, ...monthly.map((m) => m.total));
 
     // Donut
     const R = 70;
@@ -33,14 +87,29 @@ export default function ApplicantStats({
             return seg;
         });
 
-    const main = items.slice(0, 4);
-    const maxCount = Math.max(1, ...items.map((i) => i.count));
-
     return (
         <div className="mt-6 rounded-2xl bg-white p-5 ring-1 ring-gray-200">
-            <div className="flex items-baseline justify-between">
-                <h2 className="text-base font-semibold text-gray-900">Thống kê ứng viên</h2>
-                <span className="text-xs text-gray-500">Tổng: {total} bạn{onSelect ? " · bấm vào thẻ để lọc" : ""}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 className="text-base font-semibold text-gray-900">Thống kê ứng viên</h2>
+                    <span className="text-xs text-gray-500">
+                        {current === ALL ? "Tất cả các tháng" : `Tháng ${monthLabel(current)}`} · Tổng: {total} bạn
+                        {onSelect ? " · bấm vào thẻ để lọc" : ""}
+                    </span>
+                </div>
+                <select
+                    value={current}
+                    onChange={(e) => setMonth(e.target.value)}
+                    className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700"
+                    aria-label="Chọn tháng thống kê"
+                >
+                    <option value={ALL}>Tất cả các tháng</option>
+                    {months.map((k) => (
+                        <option key={k} value={k}>
+                            Tháng {monthLabel(k)}
+                        </option>
+                    ))}
+                </select>
             </div>
 
             {/* 4 thẻ số liệu */}
@@ -55,7 +124,7 @@ export default function ApplicantStats({
                             onClick={() => onSelect?.(active ? "" : s.value)}
                             className={`rounded-xl p-4 text-left ring-1 transition ${onSelect ? "hover:shadow-sm" : "cursor-default"
                                 } ${active ? "ring-2" : "ring-gray-200"}`}
-                            style={active ? { borderColor: s.color, boxShadow: `0 0 0 2px ${s.color}` } : undefined}
+                            style={active ? { boxShadow: `0 0 0 2px ${s.color}` } : undefined}
                         >
                             <div className="flex items-center gap-2 text-xs font-medium text-gray-600">
                                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
@@ -133,6 +202,49 @@ export default function ApplicantStats({
                     ))}
                 </div>
             </div>
+
+            {/* Biểu đồ theo tháng */}
+            {monthly.length > 0 && (
+                <div className="mt-8 border-t border-gray-100 pt-5">
+                    <div className="flex items-baseline justify-between">
+                        <h3 className="text-sm font-semibold text-gray-900">So sánh theo tháng</h3>
+                        <span className="text-xs text-gray-500">Bấm vào cột để xem chi tiết tháng đó</span>
+                    </div>
+                    <div className="mt-4 overflow-x-auto">
+                        <div className="flex min-w-max items-end gap-4 pb-1">
+                            {monthly.map((m) => {
+                                const selected = current === m.key;
+                                return (
+                                    <button
+                                        key={m.key}
+                                        type="button"
+                                        onClick={() => setMonth(selected ? ALL : m.key)}
+                                        className={`flex w-16 flex-col items-center rounded-lg p-1 transition ${selected ? "bg-gray-100" : "hover:bg-gray-50"
+                                            }`}
+                                        title={m.items.map((i) => `${i.label}: ${i.count}`).join("\n")}
+                                    >
+                                        <span className="text-xs font-semibold text-gray-800">{m.total}</span>
+                                        <div className="mt-1 flex h-32 w-9 flex-col-reverse overflow-hidden rounded-md bg-gray-100">
+                                            {m.items.map((i) =>
+                                                i.count > 0 ? (
+                                                    <div
+                                                        key={i.value || "unset"}
+                                                        style={{
+                                                            height: `${(i.count / maxMonthly) * 100}%`,
+                                                            background: i.color,
+                                                        }}
+                                                    />
+                                                ) : null
+                                            )}
+                                        </div>
+                                        <span className="mt-1 text-xs text-gray-600">{monthLabel(m.key)}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
