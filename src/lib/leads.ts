@@ -3,7 +3,6 @@ import { google } from "googleapis";
 import { getAuth, getSheetData } from "./google-sheets";
 import { STATUS_HEADER } from "./applicant-status";
 
-
 const SHEETS: Record<string, string> = {
     "doanh-nghiep": "Leads_DN",
     "doi-tac": "Leads_Partner",
@@ -25,6 +24,12 @@ export function getSheetName(type: string): string | null {
 
 export function isValidLeadType(type: string): type is LeadTypeKey {
     return type in SHEETS;
+}
+
+async function getSheetsClient() {
+    const { auth, spreadsheetId } = getAuth();
+    const sheets = google.sheets({ version: "v4", auth });
+    return { sheets, spreadsheetId };
 }
 
 export async function getAllLeads(type: LeadTypeKey): Promise<{
@@ -67,35 +72,79 @@ export async function getAllLeads(type: LeadTypeKey): Promise<{
     return { headers, rows: data };
 }
 
-async function getSheetsClient() {
-    const { auth, spreadsheetId } = getAuth();
-    const sheets = google.sheets({ version: "v4", auth });
-    return { sheets, spreadsheetId };
-}
-
 export async function updateLead(
     type: LeadTypeKey,
     rowNumber: number,
-    patch: Record<string, string>
+    patch: Record<string, unknown>
 ): Promise<boolean> {
     const sheetName = SHEETS[type];
-    const rows = await getSheetData(sheetName);
-    if (!rows || rows.length === 0) return false;
-    const headers = (rows[0] as string[]).map((h) => String(h));
-
-    const current = (rows[rowNumber - 1] as any[]) || [];
-    const newRow = headers.map((h, idx) => {
-        if (h in patch) return patch[h];
-        return String(current[idx] ?? "");
-    });
+    if (!sheetName) return false;
 
     const { sheets, spreadsheetId } = await getSheetsClient();
+
+    // 1. Đọc header + đúng hàng cần sửa
+    const res = await sheets.spreadsheets.values.batchGet({
+        spreadsheetId,
+        ranges: [`${sheetName}!1:1`, `${sheetName}!${rowNumber}:${rowNumber}`],
+    });
+
+    const headers = [
+        ...((res.data.valueRanges?.[0]?.values?.[0] as string[] | undefined) ?? []),
+    ].map((h) => String(h));
+    const currentRow = res.data.valueRanges?.[1]?.values?.[0] as
+        | string[]
+        | undefined;
+
+    console.log("updateLead debug:", {
+        type,
+        sheetName,
+        rowNumber,
+        headers,
+        currentRow,
+        patchKeys: Object.keys(patch),
+    });
+
+    if (headers.length === 0) {
+        throw new Error(`Sheet "${sheetName}" không có header`);
+    }
+
+    // Hàng không tồn tại hoặc trống hoàn toàn => 404
+    if (!currentRow || currentRow.length === 0) return false;
+
+    // 2. Ứng viên: cột "Trạng thái" có thể chưa được thêm vào sheet
+    if (
+        type === "ung-vien" &&
+        STATUS_HEADER in patch &&
+        !headers.includes(STATUS_HEADER)
+    ) {
+        headers.push(STATUS_HEADER);
+        await sheets.spreadsheets.values.update({
+            spreadsheetId,
+            range: `${sheetName}!${columnLetter(headers.length)}1`,
+            valueInputOption: "USER_ENTERED",
+            requestBody: { values: [[STATUS_HEADER]] },
+        });
+    }
+
+    // 3. Cảnh báo nếu có key trong patch không khớp header nào
+    const unknownKeys = Object.keys(patch).filter((k) => !headers.includes(k));
+    if (unknownKeys.length > 0) {
+        console.warn("updateLead: key không khớp header:", unknownKeys);
+    }
+
+    // 4. Merge patch vào hàng hiện tại theo header
+    const updated = headers.map((h, i) =>
+        h in patch ? String(patch[h] ?? "") : String(currentRow[i] ?? "")
+    );
+
+    // 5. Ghi lại
     await sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: `${sheetName}!A${rowNumber}:${columnLetter(headers.length)}${rowNumber}`,
+        range: `${sheetName}!A${rowNumber}`,
         valueInputOption: "USER_ENTERED",
-        requestBody: { values: [newRow] },
+        requestBody: { values: [updated] },
     });
+
     return true;
 }
 
